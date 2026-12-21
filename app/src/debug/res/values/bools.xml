@@ -1,0 +1,4 @@
+<resources>
+    <!-- The emulator has no Night Light; this shows the warm screen settings there anyway. -->
+    <bool name="assume_night_light">true</bool>
+</resources>

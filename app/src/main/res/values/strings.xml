@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name">Roomlight</string>
+    <string name="follow">Follow the room\'s light</string>
+    <string name="dark_theme">Dark theme</string>
+    <string name="warm_screen">Warm screen</string>
+    <string name="warmth">Warmth</string>
+    <string name="fade">Fade in over</string>
+    <string name="percent">%1$d%%</string>
+    <string name="off">Off</string>
+    <string name="only_on_wake">Don\'t switch while in use</string>
+    <string name="background">Allow in background</string>
+    <string name="threshold">Go dark below</string>
+    <string name="lux">%1$d lux</string>
+    <string name="light_now">Light now</string>
+    <string name="use_current">Use current light</string>
+    <string name="delay">Delay</string>
+    <string name="seconds">%1$d s</string>
+    <string name="minutes">%1$d min</string>
+    <string name="setup_title">One-time setup</string>
+    <string name="setup_text">Connect to a computer with ADB and run:</string>
+    <string name="copy">Copy</string>
+    <string name="no_sensor">This device has no light sensor.</string>
+    <string name="notification">Following the light</string>
+    <string name="version">Version %1$s</string>
+    <string name="check_updates">Check for updates</string>
+    <string name="update_to">Update to %1$s</string>
+    <string name="update_none">You have the newest version.</string>
+    <string name="update_offline">Couldn\'t reach GitHub. Try again later.</string>
+    <string name="update_wrong">The download wasn\'t right, so it wasn\'t installed.</string>
+    <string name="update_failed">The download failed. Try again.</string>
+    <string name="update_refused">Android refused it. Uninstall Roomlight, then install the new version.</string>
+    <string name="update_space">Not enough free space.</string>
+    <string name="update_failed_install">Android couldn\'t install the update.</string>
+</resources>
