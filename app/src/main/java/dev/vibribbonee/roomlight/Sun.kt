@@ -7,12 +7,10 @@ import kotlin.math.sin
 
 /** Whether the sun is down at a place, worked out on the phone. Good to a few minutes. */
 class Sun(private val latitude: Double, private val longitude: Double) {
-    /** @param since when it last rose or set. @param until when it does next. Both at most a day away. */
-    data class Now(val down: Boolean, val since: Long, val until: Long)
-
-    fun at(now: Long): Now {
+    /** On while the sun is down. The times are at most a day away. */
+    fun at(now: Long): Period {
         val down = down(now)
-        return Now(down, change(now, -STEP, down), change(now, STEP, down))
+        return Period(down, change(now, -STEP, down), change(now, STEP, down))
     }
 
     /** Looks for the next change in steps, then closes in on it. */

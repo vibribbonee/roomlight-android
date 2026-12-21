@@ -9,8 +9,8 @@ class ThemeSwitcherTest {
     private val applied = mutableListOf<Boolean>()
     private var canApply = true
 
-    private fun switcher(dark: Boolean?) = ThemeSwitcher(
-        threshold = 20, delayMs = 1000, dark = dark,
+    private fun switcher(dark: Boolean?, delayLight: Long = 1000, margin: Int = 50) = ThemeSwitcher(
+        threshold = 20, margin = margin, delayDarkMs = 1000, delayLightMs = delayLight, dark = dark,
         after = { ms, block -> (time + ms to block).let { tasks += it; { tasks -= it } } },
         apply = { if (canApply) applied += it; canApply },
     )
@@ -60,6 +60,18 @@ class ThemeSwitcherTest {
         assertEquals(emptyList<Boolean>(), applied)
         s.onLight(31f); pass(1000)
         assertEquals(listOf(false), applied)
+    }
+
+    @Test fun `going light has its own delay and margin`() {
+        val s = switcher(dark = true, delayLight = 200, margin = 100)
+        s.onLight(39f); pass(5000)
+        assertEquals(emptyList<Boolean>(), applied)
+        s.onLight(41f); pass(200)
+        assertEquals(listOf(false), applied)
+        s.onLight(5f); pass(900)
+        assertEquals(listOf(false), applied)
+        pass(100)
+        assertEquals(listOf(false, true), applied)
     }
 
     @Test fun `waking up changes it right away`() {

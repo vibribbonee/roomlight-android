@@ -18,6 +18,8 @@ class WarmScreen private constructor(context: Context) {
     private val restore = Runnable {
         if (prefs.keptKelvin) {
             Settings.Secure.putString(resolver, KELVIN, prefs.userKelvin)
+            applyWarmth()
+            if (Settings.Secure.getString(resolver, NUDGE).length > 1) applyWarmth() // leave it as it was
             prefs.keptKelvin = false
         }
     }
@@ -27,7 +29,7 @@ class WarmScreen private constructor(context: Context) {
     private var easingUntil = 0L
 
     fun roomChanged(dark: Boolean) {
-        if (prefs.warmBySun) return
+        if (prefs.warmTiming.by != Follow.ROOM) return
         val target = if (dark) 1f else 0f
         if (prefs.fade.to == target) return
         prefs.fade = prefs.fade.towards(target, System.currentTimeMillis(), fullMs(target))
@@ -36,23 +38,22 @@ class WarmScreen private constructor(context: Context) {
 
     /** Turned on, or told to follow something else. */
     fun restart() {
-        prefs.sunDown = null
+        prefs.warmWasTime = null
         update()
     }
 
     /**
-     * Starts a fade if the sun has set or risen, as if from that moment, so it's right after the screen was off.
+     * Starts a fade if the sun has set or the hours have begun, or they're over, as if from that moment, so it's right after the screen was off.
      * Returns how long until the next time.
      */
-    private fun followSun(now: Long): Long? {
-        val (latitude, longitude) = prefs.place ?: return null
-        val sun = Sun(latitude.toDouble(), longitude.toDouble()).at(now)
-        if (sun.down != prefs.sunDown) {
-            prefs.sunDown = sun.down
-            val target = if (sun.down) 1f else 0f
-            if (prefs.fade.to != target) prefs.fade = prefs.fade.towards(target, sun.since, fullMs(target))
+    private fun followTime(now: Long): Long? {
+        val period = prefs.warmTiming.period(now) ?: return null
+        if (period.on != prefs.warmWasTime) {
+            prefs.warmWasTime = period.on
+            val target = if (period.on) 1f else 0f
+            if (prefs.fade.to != target) prefs.fade = prefs.fade.towards(target, period.since, fullMs(target))
         }
-        return sun.until - now
+        return period.until - now
     }
 
     fun fadeTimeChanged() {
@@ -77,11 +78,11 @@ class WarmScreen private constructor(context: Context) {
         handler.removeCallbacks(tick)
         held?.let { return show(1f, it) }
         val now = System.currentTimeMillis()
-        val sunChange = if (prefs.warm && prefs.warmBySun) followSun(now) else null
+        val nextChange = if (prefs.warm) followTime(now) else null
         show(prefs.fade.level(now), prefs.warmth)
         val fade = prefs.fade
         if (fade.done(now)) {
-            if (sunChange != null) handler.postDelayed(tick, sunChange + 1000)
+            if (nextChange != null) handler.postDelayed(tick, nextChange + 1000)
             return
         }
         // Steps of about 10 K, too small to see.
@@ -96,7 +97,7 @@ class WarmScreen private constructor(context: Context) {
     fun stop() {
         pause()
         held = null
-        prefs.sunDown = null
+        prefs.warmWasTime = null
         prefs.fade = Fade()
         show(0f, prefs.warmth)
     }
@@ -130,20 +131,27 @@ class WarmScreen private constructor(context: Context) {
                 easingUntil = SystemClock.uptimeMillis() + EASE_MS
             }
             Settings.Secure.putInt(resolver, KELVIN, kelvin)
+            applyWarmth()
             if (!on) Settings.Secure.putInt(resolver, ON, 1)
         }
         prefs.shownKelvin = kelvin
     }
 
-    /** Back to normal takes a minute at most: in a bright room there's no reason to wait. */
-    private fun fullMs(target: Float): Long {
-        val ms = prefs.fadeMinutes * 60_000L
-        return if (target == 1f) ms else minOf(ms, 60_000L)
+    /**
+     * Android stores a new warmth but usually doesn't show it. It works the screen's colours out again when the colour
+     * correction setting is written, so that gets the same number in another spelling: 0 becomes 00, and 00 becomes 0.
+     */
+    private fun applyWarmth() {
+        val now = Settings.Secure.getString(resolver, NUDGE).orEmpty().ifEmpty { "00" }
+        Settings.Secure.putString(resolver, NUDGE, if (now.length > 1) now.drop(1) else "0$now")
     }
+
+    private fun fullMs(target: Float) = (if (target == 1f) prefs.fadeMinutes else prefs.fadeBackMinutes) * 60_000L
 
     companion object {
         private const val ON = "night_display_activated"
         private const val KELVIN = "night_display_color_temperature"
+        private const val NUDGE = "accessibility_display_daltonizer_enabled"
         private const val SCHEDULE = "night_display_auto_mode"
         private const val EASE_MS = 4000L
 

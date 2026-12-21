@@ -5,13 +5,16 @@ package dev.vibribbonee.roomlight
  * the light has been on the other side for the whole delay. A theme the user picks by hand therefore stays
  * until the room itself changes.
  *
+ * @param margin how much brighter than the threshold it has to get to be light again, in percent
  * @param dark the side the room was last on, or null if not known yet
  * @param after runs a block after some milliseconds; calling what it returns cancels it
  * @param apply sets the system theme; false if that wasn't possible, so it's tried again later
  */
 class ThemeSwitcher(
     var threshold: Int,
-    var delayMs: Long,
+    var margin: Int,
+    var delayDarkMs: Long,
+    var delayLightMs: Long,
     dark: Boolean?,
     private val after: (Long, () -> Unit) -> (() -> Unit),
     private val apply: (Boolean) -> Boolean,
@@ -24,11 +27,11 @@ class ThemeSwitcher(
 
     fun onLight(lux: Float, now: Boolean = false) {
         // Once dark, it has to get clearly brighter, so light near the threshold doesn't flip it back and forth.
-        val target = if (dark == true) lux <= lightAbove(threshold) else lux < threshold
+        val target = if (dark == true) lux <= lightAbove(threshold, margin) else lux < threshold
         when {
             // A passing shadow or headlight doesn't restart the delay; only staying on the old side does.
             target == dark -> if (cancelPending != null && cancelBlip == null) {
-                cancelBlip = after(minOf(2000, delayMs / 2)) { cancel() }
+                cancelBlip = after(minOf(2000, delay(!target) / 2)) { cancel() }
             }
             now -> { cancel(); change(target) }
             cancelPending == null -> changeLater(target)
@@ -53,8 +56,10 @@ class ThemeSwitcher(
         cancelBlip = null
     }
 
+    private fun delay(target: Boolean) = if (target) delayDarkMs else delayLightMs
+
     private fun changeLater(target: Boolean) {
-        cancelPending = after(delayMs) {
+        cancelPending = after(delay(target)) {
             cancelPending = null
             if (cancelBlip == null) change(target) else endBlip()
         }
@@ -65,6 +70,7 @@ class ThemeSwitcher(
     }
 
     companion object {
-        fun lightAbove(threshold: Int): Float = threshold + maxOf(3f, threshold * 0.5f)
+        /** @param margin in percent */
+        fun lightAbove(threshold: Int, margin: Int): Float = threshold + maxOf(3f, threshold * margin / 100f)
     }
 }

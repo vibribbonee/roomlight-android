@@ -1,18 +1,22 @@
 # Roomlight
 
-Makes your phone's screen follow the light in the room, not the clock. When it gets dark, it switches to the dark theme and can slowly warm the screen.
+Switches your phone to the dark theme and slowly warms the screen, by the light in the room, by sunset, or at hours you pick.
 
 The theme switching started as an Android port of [DarkModeBuddy](https://github.com/insidegui/DarkModeBuddy) for macOS by Guilherme Rambo.
 
 ## What it does
 
-- **Dark theme:** goes dark when the light stays below your threshold for the length of the delay, and back when the room is clearly brighter again.
-- **Warm screen:** warms the screen as slowly as you like, up to an hour. It follows the room's light, or sunset and sunrise. It goes back to normal within a minute.
-- Matches the room about a second after the screen turns on. Switches while you use the phone too, unless you turn on **Don't switch while in use**.
-- Waits while the phone is covered (as in a pocket), in a call, or held sideways for a game or video.
-- If you change the theme or turn off Night Light yourself, it stays that way until the light in the room changes.
-- Has a Quick Settings tile to turn it on and off.
-- Only reads the sensor while the screen is on. Starts by itself after a reboot.
+- **Dark theme** and **Warm screen** are separate. Each can follow the **Room light**, **Sunset** (to sunrise) or your own **Hours**.
+- **Room light:** goes dark when the light stays below your threshold for the length of the delay, and back when it's clearly brighter again.
+- **Warm screen:** you pick how warm, and how slowly it fades in, up to an hour. The screen shows the warmth while you drag the slider.
+- If you change the theme or turn off Night Light yourself, it stays that way until the next change.
+- Has a Quick Settings tile to turn it all on and off. Starts by itself after a reboot.
+- Only works while the screen is on, and only reads the light sensor if something follows the room.
+
+More to adjust:
+
+- **Room light:** how dark and how bright it has to get, a delay for each, whether to skip the delay when the screen turns on, and whether to ignore the sensor in a pocket.
+- **Don't change:** while you use the phone (then it only changes just after the screen turns on), during calls, or while held sideways, as for games and video.
 
 It turns off Android's own schedules for the dark theme and Night Light when it first uses them.
 
@@ -26,7 +30,7 @@ The app looks for a new release on GitHub when you open it, at most twice a day,
 
 ## Setup
 
-Android 10 or newer, with a light sensor.
+Android 10 or newer. **Room light** needs a light sensor.
 
 Android doesn't let apps change these settings, so this needs one command from a computer, once per install:
 
@@ -43,7 +47,7 @@ You can turn USB debugging off afterwards. If your phone keeps stopping the app,
 ## How it works
 
 - **Theme:** the app writes Android's `ui_night_mode` setting. The system only reads that again when car mode ends, so the app turns car mode on and straight off. If car mode is really on, it waits. Apps that react to car mode, such as automation apps, may notice this.
-- **Warmth:** the app turns on Android's Night Light and moves its warmth in small steps. Night Light starts at a light tint, which Android eases in over 3 seconds; the slow fade goes on from there. It can't get warmer than Night Light itself.
+- **Warmth:** the app turns on Android's Night Light and moves its warmth in small steps. Android only shows a new warmth when it works the screen's colours out again, so the app also rewrites the colour correction setting with the value it already had. Night Light starts at a light tint, which Android eases in over 3 seconds; the slow fade goes on from there. It can't get warmer than Night Light itself.
 
 ## Build
 

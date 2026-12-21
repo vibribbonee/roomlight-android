@@ -25,7 +25,7 @@ object SystemTheme {
         // The system only reads the setting again when car mode ends, so car mode goes on and straight off.
         // If it's really on, leave it alone: this would end it.
         // Not during a call either: phone apps react to car mode.
-        if (context.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL) return false
+        if (Prefs(context).waitInCalls && context.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL) return false
         val uiMode = context.getSystemService(UiModeManager::class.java)
         if (uiMode.currentModeType == Configuration.UI_MODE_TYPE_CAR) return false
         Settings.Secure.putInt(resolver, NIGHT_MODE, mode)

@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 
+/** What the dark theme or the warm screen goes by. Stored by position. */
+enum class Follow { ROOM, SUN, HOURS }
+
 class Prefs(context: Context) {
     val store: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -11,20 +14,39 @@ class Prefs(context: Context) {
         get() = store.getBoolean(ENABLED, true)
         set(value) = store.edit { putBoolean(ENABLED, value) }
 
-    /** Switch to the dark theme when it's dark. */
     var theme: Boolean
         get() = store.getBoolean(THEME, true)
         set(value) = store.edit { putBoolean(THEME, value) }
 
-    /** Warm the screen when it's dark. */
     var warm: Boolean
         get() = store.getBoolean(WARM, false)
         set(value) = store.edit { putBoolean(WARM, value) }
 
-    /** Warm the screen from sunset to sunrise, whatever the light in the room. */
-    var warmBySun: Boolean
-        get() = store.getBoolean(WARM_BY_SUN, false)
-        set(value) = store.edit { putBoolean(WARM_BY_SUN, value) }
+    val themeTiming = Timing(THEME)
+    val warmTiming = Timing(WARM)
+
+    /** What a part of the app follows, and the hours for [Follow.HOURS] in minutes after midnight. */
+    inner class Timing(private val part: String) {
+        var by: Follow
+            get() = Follow.entries.getOrElse(store.getInt(part + BY, 0)) { Follow.ROOM }
+            set(value) = store.edit { putInt(part + BY, value.ordinal) }
+        var from: Int
+            get() = store.getInt(part + FROM, 21 * 60)
+            set(value) = store.edit { putInt(part + FROM, value) }
+        var to: Int
+            get() = store.getInt(part + TO, 7 * 60)
+            set(value) = store.edit { putInt(part + TO, value) }
+
+        /** Null if it goes by the room, or by the sun in an unknown place. */
+        fun period(now: Long): Period? = when (by) {
+            Follow.ROOM -> null
+            Follow.SUN -> place?.let { Sun(it.first.toDouble(), it.second.toDouble()).at(now) }
+            Follow.HOURS -> Hours(from, to).at(now)
+        }
+    }
+
+    /** Whether anything goes by the room's light. */
+    val needsLight get() = theme && themeTiming.by == Follow.ROOM || warm && warmTiming.by == Follow.ROOM
 
     /** Rough latitude and longitude. */
     var place: Pair<Float, Float>?
@@ -35,19 +57,69 @@ class Prefs(context: Context) {
             putFloat("longitude", value.second)
         }
 
-    /** Whether the sun was down when the warm screen last followed it; null if it hasn't yet. */
-    var sunDown: Boolean?
-        get() = if (store.contains("sunDown")) store.getBoolean("sunDown", false) else null
-        set(value) = store.edit { if (value == null) remove("sunDown") else putBoolean("sunDown", value) }
+    // The room
+
+    /** In lux: the room counts as dark below this. */
+    var threshold: Int
+        get() = store.getInt(THRESHOLD, 20)
+        set(value) = store.edit { putInt(THRESHOLD, value.coerceIn(1, MAX_THRESHOLD)) }
+
+    /** How much brighter than [threshold] it has to get to count as light again, in percent. */
+    var margin: Int
+        get() = store.getInt(MARGIN, 50)
+        set(value) = store.edit { putInt(MARGIN, value) }
+
+    var delaySeconds: Int
+        get() = store.getInt(DELAY, 30)
+        set(value) = store.edit { putInt(DELAY, value) }
+
+    var delayLightSeconds: Int
+        get() = store.getInt(DELAY_LIGHT, 30)
+        set(value) = store.edit { putInt(DELAY_LIGHT, value) }
+
+    /** Match the room without the delay just after the screen turns on. */
+    var atWake: Boolean
+        get() = store.getBoolean(AT_WAKE, true)
+        set(value) = store.edit { putBoolean(AT_WAKE, value) }
+
+    var waitInPocket: Boolean
+        get() = store.getBoolean(WAIT_IN_POCKET, true)
+        set(value) = store.edit { putBoolean(WAIT_IN_POCKET, value) }
+
+    /** Which side of the threshold the room was last on; null before the first reading. */
+    var roomDark: Boolean?
+        get() = maybe("roomDark")
+        set(value) = maybe("roomDark", value)
+
+    // When to leave things alone
+
+    /** Only change just after the screen turns on, never while the phone is in use. */
+    var onlyOnWake: Boolean
+        get() = store.getBoolean(ONLY_ON_WAKE, false)
+        set(value) = store.edit { putBoolean(ONLY_ON_WAKE, value) }
+
+    var waitSideways: Boolean
+        get() = store.getBoolean(WAIT_SIDEWAYS, true)
+        set(value) = store.edit { putBoolean(WAIT_SIDEWAYS, value) }
+
+    var waitInCalls: Boolean
+        get() = store.getBoolean("waitInCalls", true)
+        set(value) = store.edit { putBoolean("waitInCalls", value) }
+
+    // The warm screen
 
     /** In percent of what Night Light can do. */
     var warmth: Int
-        get() = store.getInt(WARMTH, 60)
-        set(value) = store.edit { putInt(WARMTH, value.coerceIn(0, 100)) }
+        get() = store.getInt("warmth", 60)
+        set(value) = store.edit { putInt("warmth", value.coerceIn(0, 100)) }
 
     var fadeMinutes: Int
         get() = store.getInt(FADE_MINUTES, 15)
         set(value) = store.edit { putInt(FADE_MINUTES, value) }
+
+    var fadeBackMinutes: Int
+        get() = store.getInt(FADE_BACK_MINUTES, 1)
+        set(value) = store.edit { putInt(FADE_BACK_MINUTES, value) }
 
     /** The fade going on now, or the last one. */
     var fade: Fade
@@ -77,39 +149,38 @@ class Prefs(context: Context) {
         get() = store.getBoolean("keptKelvin", false)
         set(value) = store.edit { putBoolean("keptKelvin", value) }
 
-    /** Never change the theme while the phone is in use, only just after the screen turns on. */
-    var onlyOnWake: Boolean
-        get() = store.getBoolean(ONLY_ON_WAKE, false)
-        set(value) = store.edit { putBoolean(ONLY_ON_WAKE, value) }
+    // Whether it was time for it when that was last looked at; null if it hasn't been yet.
+    var themeWasTime: Boolean?
+        get() = maybe("themeWasTime")
+        set(value) = maybe("themeWasTime", value)
+    var warmWasTime: Boolean?
+        get() = maybe("warmWasTime")
+        set(value) = maybe("warmWasTime", value)
 
-    /** In lux: the room counts as dark below this. */
-    var threshold: Int
-        get() = store.getInt(THRESHOLD, 20)
-        set(value) = store.edit { putInt(THRESHOLD, value.coerceIn(1, MAX_THRESHOLD)) }
-
-    var delaySeconds: Int
-        get() = store.getInt(DELAY, 30)
-        set(value) = store.edit { putInt(DELAY, value) }
-
-    /** Which side of the threshold the room was last on; null before the first reading. */
-    var roomDark: Boolean?
-        get() = if (store.contains(ROOM)) store.getBoolean(ROOM, false) else null
-        set(value) = store.edit { if (value == null) remove(ROOM) else putBoolean(ROOM, value) }
+    private fun maybe(key: String) = if (store.contains(key)) store.getBoolean(key, false) else null
+    private fun maybe(key: String, value: Boolean?) = store.edit { if (value == null) remove(key) else putBoolean(key, value) }
 
     companion object {
         const val ENABLED = "enabled"
-        const val ONLY_ON_WAKE = "onlyOnWake"
         const val THEME = "theme"
         const val WARM = "warm"
+        const val BY = "By"
+        const val FROM = "From"
+        const val TO = "To"
         const val PLACE = "latitude"
-        const val WARM_BY_SUN = "warmBySun"
-        const val WARMTH = "warmth"
-        const val FADE_MINUTES = "fadeMinutes"
         const val THRESHOLD = "threshold"
+        const val MARGIN = "margin"
         const val DELAY = "delay"
-        private const val ROOM = "roomDark"
-        const val MAX_THRESHOLD = 1000
+        const val DELAY_LIGHT = "delayLight"
+        const val AT_WAKE = "atWake"
+        const val WAIT_IN_POCKET = "waitInPocket"
+        const val ONLY_ON_WAKE = "onlyOnWake"
+        const val WAIT_SIDEWAYS = "waitSideways"
+        const val FADE_MINUTES = "fadeMinutes"
+        const val FADE_BACK_MINUTES = "fadeBackMinutes"
+        const val MAX_THRESHOLD = 10_000
+        val MARGINS = listOf(10, 25, 50, 100, 200, 400)
         val FADES = listOf(0, 1, 5, 15, 30, 60)
-        val DELAYS = listOf(5, 10, 15, 30, 60, 120, 300, 600)
+        val DELAYS = listOf(0, 5, 10, 15, 30, 60, 120, 300, 600)
     }
 }

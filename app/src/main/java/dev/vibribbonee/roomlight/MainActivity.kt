@@ -1,5 +1,6 @@
 package dev.vibribbonee.roomlight
 
+import android.app.TimePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
@@ -12,11 +13,13 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.os.Build
 import android.os.Bundle
+import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.StringRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -36,8 +39,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import kotlin.math.cbrt
+import java.util.GregorianCalendar
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
+import kotlin.reflect.KMutableProperty0
 
 class MainActivity : ComponentActivity() {
     private val meter by lazy { LightMeter(this) { lux = it } }
@@ -60,7 +65,7 @@ class MainActivity : ComponentActivity() {
         unrestricted = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         LightService.sync(this)
         Updater.get(this).opened()
-        if (Prefs(this).warmBySun) Place.find(this) // it may have moved
+        if (Prefs(this).run { themeTiming.by == Follow.SUN || warmTiming.by == Follow.SUN }) Place.find(this) // it may have moved
     }
 
     override fun onPause() {
@@ -85,15 +90,10 @@ private fun AppTheme(content: @Composable () -> Unit) {
 private fun Screen(lux: Float?, unrestricted: Boolean) {
     val context = LocalContext.current
     Column(
-        Modifier.verticalScroll(rememberScrollState()).safeDrawingPadding().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(32.dp),
+        Modifier.statusBarsPadding().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
-
-        if (!LightMeter.available(context)) {
-            Text(stringResource(R.string.no_sensor))
-            return@Column
-        }
 
         var allowed by remember { mutableStateOf(SystemTheme.canChange(context)) }
         if (!allowed) {
@@ -123,7 +123,7 @@ private fun Updates(context: Context) {
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (newer == null) {
-                TextButton(updater::check, enabled = !update.checking) { Text(stringResource(R.string.check_updates)) }
+                TextButton(updater::check, enabled = !update.checking, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.check_updates)) }
             } else {
                 Button(updater::install, enabled = update.progress == null) {
                     Text(stringResource(R.string.update_to, newer.version))
@@ -158,12 +158,10 @@ private fun Controls(lux: Float?, unrestricted: Boolean) {
     val prefs = remember { Prefs(context) }
     var enabled by remember { mutableStateOf(prefs.enabled) }
     var theme by remember { mutableStateOf(prefs.theme) }
+    var themeBy by remember { mutableStateOf(prefs.themeTiming.by) }
     var warm by remember { mutableStateOf(prefs.warm) }
-    var warmth by remember { mutableIntStateOf(prefs.warmth) }
-    var fadeMinutes by remember { mutableIntStateOf(prefs.fadeMinutes) }
-    var onlyOnWake by remember { mutableStateOf(prefs.onlyOnWake) }
-    var threshold by remember { mutableIntStateOf(prefs.threshold) }
-    var delaySeconds by remember { mutableIntStateOf(prefs.delaySeconds) }
+    var warmBy by remember { mutableStateOf(prefs.warmTiming.by) }
+    val canWarm = WarmScreen.available(context)
 
     // The Quick Settings tile can change this while the app is open.
     DisposableEffect(prefs) {
@@ -174,82 +172,44 @@ private fun Controls(lux: Float?, unrestricted: Boolean) {
         onDispose { prefs.store.unregisterOnSharedPreferenceChangeListener(changed) }
     }
 
-    SwitchRow(stringResource(R.string.follow), enabled) { LightService.turn(context, it) }
+    SwitchRow(stringResource(R.string.follow), enabled, title = true) { LightService.turn(context, it) }
 
-    Column {
-        Labelled(stringResource(R.string.threshold), stringResource(R.string.lux, threshold))
-        NamedSlider(
-            name = stringResource(R.string.threshold),
-            state = stringResource(R.string.lux, threshold),
-            // Cubed, so most of the slider covers dim rooms.
-            value = cbrt(threshold / Prefs.MAX_THRESHOLD.toFloat()),
-            enabled = enabled,
-            onChange = { threshold = (it * it * it * Prefs.MAX_THRESHOLD).roundToInt().coerceAtLeast(1) },
-            onDone = { prefs.threshold = threshold },
-        )
-        Labelled(
-            stringResource(R.string.light_now),
-            lux?.let { stringResource(R.string.lux, it.roundToInt()) } ?: "–",
-            quiet = true,
-        )
-        TextButton(
-            enabled = enabled && lux != null,
-            contentPadding = PaddingValues(0.dp),
-            onClick = {
-                // One above the reading, so this light counts as dark.
-                prefs.threshold = lux!!.roundToInt() + 1
-                threshold = prefs.threshold
-            },
-        ) { Text(stringResource(R.string.use_current)) }
+    Group {
+        SwitchRow(stringResource(R.string.dark_theme), theme, enabled, title = true) {
+            theme = it
+            prefs.theme = it
+        }
+        if (theme) FollowChoice(prefs, prefs.themeTiming, themeBy, enabled) { themeBy = it }
     }
 
-    SwitchRow(stringResource(R.string.dark_theme), theme, enabled) {
-        theme = it
-        prefs.theme = it
-    }
-
-    if (WarmScreen.available(context)) Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        SwitchRow(stringResource(R.string.warm_screen), warm, enabled) {
+    if (canWarm) Group {
+        SwitchRow(stringResource(R.string.warm_screen), warm, enabled, title = true) {
             warm = it
             prefs.warm = it
         }
         if (warm) {
-            WarmWhen(prefs, enabled)
-            val screen = remember { WarmScreen.get(context) }
-            DisposableEffect(screen) { onDispose(screen::release) }
-            Column {
-                val text = stringResource(R.string.percent, warmth)
-                Labelled(stringResource(R.string.warmth), text)
-                NamedSlider(
-                    name = stringResource(R.string.warmth), state = text, value = warmth / 100f, enabled = enabled,
-                    onChange = {
-                        warmth = (it * 100).roundToInt()
-                        screen.hold(warmth)
-                    },
-                    onDone = {
-                        prefs.warmth = warmth
-                        screen.release()
-                    },
-                )
-            }
-            StepSlider(
-                stringResource(R.string.fade), Prefs.FADES, fadeMinutes, enabled,
-                text = { if (it == 0) stringResource(R.string.off) else stringResource(R.string.minutes, it) },
-                onChange = { fadeMinutes = it }, onDone = { prefs.fadeMinutes = fadeMinutes },
-            )
+            FollowChoice(prefs, prefs.warmTiming, warmBy, enabled) { warmBy = it }
+            Warmth(prefs, enabled)
+            StepSetting(R.string.fade, Prefs.FADES, prefs::fadeMinutes, enabled) { minutes(it) }
+            StepSetting(R.string.fade_back, Prefs.FADES, prefs::fadeBackMinutes, enabled) { minutes(it) }
         }
     }
 
-    SwitchRow(stringResource(R.string.only_on_wake), onlyOnWake, enabled) {
-        onlyOnWake = it
-        prefs.onlyOnWake = it
+    var onlyOnWake by remember { mutableStateOf(prefs.onlyOnWake) }
+    if (theme && themeBy == Follow.ROOM || canWarm && warm && warmBy == Follow.ROOM) Group {
+        Text(stringResource(R.string.by_room), style = MaterialTheme.typography.titleMedium)
+        if (LightMeter.available(context)) RoomLight(prefs, lux, enabled, onlyOnWake) else Text(stringResource(R.string.no_sensor))
     }
 
-    StepSlider(
-        stringResource(R.string.delay), Prefs.DELAYS, delaySeconds, enabled && !onlyOnWake,
-        text = { if (it < 60) stringResource(R.string.seconds, it) else stringResource(R.string.minutes, it / 60) },
-        onChange = { delaySeconds = it }, onDone = { prefs.delaySeconds = delaySeconds },
-    )
+    Group {
+        Text(stringResource(R.string.dont_change), style = MaterialTheme.typography.titleMedium)
+        SwitchRow(stringResource(R.string.while_used), onlyOnWake, enabled) {
+            onlyOnWake = it
+            prefs.onlyOnWake = it
+        }
+        SwitchSetting(R.string.in_calls, prefs::waitInCalls, enabled)
+        SwitchSetting(R.string.sideways, prefs::waitSideways, enabled)
+    }
 
     // Some phones stop background apps to save battery.
     if (!unrestricted) {
@@ -261,57 +221,169 @@ private fun Controls(lux: Float?, unrestricted: Boolean) {
 }
 
 @Composable
-private fun SwitchRow(label: String, on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) = Row(
-    Modifier.fillMaxWidth().toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = onChange),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-    Switch(on, onCheckedChange = null, enabled = enabled)
+private fun seconds(it: Int) = when {
+    it == 0 -> stringResource(R.string.off)
+    it < 60 -> stringResource(R.string.seconds, it)
+    else -> minutes(it / 60)
 }
 
-/** What the warm screen follows. Sunset needs to know roughly where the phone is. */
 @Composable
-private fun WarmWhen(prefs: Prefs, enabled: Boolean) {
-    val context = LocalContext.current
-    var bySun by remember { mutableStateOf(prefs.warmBySun) }
-    var noPlace by remember { mutableStateOf(false) }
-    fun choose(sun: Boolean) {
-        bySun = sun
-        prefs.warmBySun = sun
+private fun minutes(it: Int) = if (it == 0) stringResource(R.string.off) else stringResource(R.string.minutes, it)
+
+/** Settings that belong together. */
+@Composable
+private fun Group(content: @Composable ColumnScope.() -> Unit) = Card(
+    Modifier.fillMaxWidth(),
+    colors = MaterialTheme.colorScheme.run { CardDefaults.cardColors(surfaceContainerLow, onSurface) },
+) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+}
+
+/** When the room counts as dark and as light. */
+@Composable
+private fun RoomLight(prefs: Prefs, lux: Float?, enabled: Boolean, onlyOnWake: Boolean) {
+    var threshold by remember { mutableIntStateOf(prefs.threshold) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val now = lux?.let { stringResource(R.string.lux, it.roundToInt()) } ?: "–"
+        Text(stringResource(R.string.light_now, now), Modifier.weight(1f))
+        TextButton(
+            enabled = enabled && lux != null,
+            contentPadding = PaddingValues(0.dp),
+            onClick = {
+                // One above the reading, so this light counts as dark.
+                prefs.threshold = lux!!.roundToInt() + 1
+                threshold = prefs.threshold
+            },
+        ) { Text(stringResource(R.string.use_current)) }
     }
-    fun findPlace() = Place.find(context) { found ->
-        val known = found || prefs.place != null
-        noPlace = !known
-        if (known) choose(true)
-    }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { findPlace() }
     Column {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            SegmentedButton(
-                !bySun, { noPlace = false; choose(false) }, SegmentedButtonDefaults.itemShape(0, 2), enabled = enabled,
-            ) { Text(stringResource(R.string.by_room)) }
-            SegmentedButton(
-                bySun, { if (Place.allowed(context)) findPlace() else ask.launch(ACCESS_COARSE_LOCATION) },
-                SegmentedButtonDefaults.itemShape(1, 2), enabled = enabled,
-            ) { Text(stringResource(R.string.by_sun)) }
-        }
-        if (noPlace) Text(stringResource(R.string.no_place), style = MaterialTheme.typography.bodyMedium)
+        val text = stringResource(R.string.lux, threshold)
+        Labelled(stringResource(R.string.threshold), text)
+        NamedSlider(
+            name = stringResource(R.string.threshold), state = text, enabled = enabled,
+            // To the fourth power, so most of the slider covers dim rooms.
+            value = sqrt(sqrt(threshold / Prefs.MAX_THRESHOLD.toFloat())),
+            onChange = { threshold = (it * it * it * it * Prefs.MAX_THRESHOLD).roundToInt().coerceAtLeast(1) },
+            onDone = { prefs.threshold = threshold },
+        )
+    }
+    StepSetting(R.string.delay, Prefs.DELAYS, prefs::delaySeconds, enabled && !onlyOnWake) { seconds(it) }
+    StepSetting(R.string.margin, Prefs.MARGINS, prefs::margin, enabled) {
+        stringResource(R.string.lux, ThemeSwitcher.lightAbove(threshold, it).roundToInt())
+    }
+    StepSetting(R.string.delay_light, Prefs.DELAYS, prefs::delayLightSeconds, enabled && !onlyOnWake) { seconds(it) }
+    SwitchSetting(R.string.at_wake, prefs::atWake, enabled && !onlyOnWake)
+    SwitchSetting(R.string.in_pocket, prefs::waitInPocket, enabled)
+}
+
+/** The screen shows the warmth while the slider is held. */
+@Composable
+private fun Warmth(prefs: Prefs, enabled: Boolean) = Column {
+    val context = LocalContext.current
+    val screen = remember { WarmScreen.get(context) }
+    DisposableEffect(screen) { onDispose(screen::release) }
+    var warmth by remember { mutableIntStateOf(prefs.warmth) }
+    val text = stringResource(R.string.percent, warmth)
+    Labelled(stringResource(R.string.warmth), text)
+    NamedSlider(
+        name = stringResource(R.string.warmth), state = text, value = warmth / 100f, enabled = enabled,
+        onChange = {
+            warmth = (it * 100).roundToInt()
+            screen.hold(warmth)
+        },
+        onDone = {
+            prefs.warmth = warmth
+            screen.release()
+        },
+    )
+}
+
+@Composable
+private fun SwitchSetting(@StringRes label: Int, setting: KMutableProperty0<Boolean>, enabled: Boolean) {
+    var on by remember { mutableStateOf(setting.get()) }
+    SwitchRow(stringResource(label), on, enabled) {
+        on = it
+        setting.set(it)
     }
 }
 
 /** A slider over a list of values. */
 @Composable
-private fun StepSlider(
-    name: String, values: List<Int>, value: Int, enabled: Boolean,
-    text: @Composable (Int) -> String, onChange: (Int) -> Unit, onDone: () -> Unit,
+private fun StepSetting(
+    @StringRes label: Int, values: List<Int>, setting: KMutableProperty0<Int>, enabled: Boolean, text: @Composable (Int) -> String,
 ) = Column {
+    var value by remember { mutableIntStateOf(setting.get()) }
+    val name = stringResource(label)
     Labelled(name, text(value))
     NamedSlider(
         name = name, state = text(value), enabled = enabled, steps = values.size - 2,
         value = values.indexOf(value).coerceAtLeast(0) / values.lastIndex.toFloat(),
-        onChange = { onChange(values[(it * values.lastIndex).roundToInt()]) },
-        onDone = onDone,
+        onChange = { value = values[(it * values.lastIndex).roundToInt()] },
+        onDone = { setting.set(value) },
     )
+}
+
+@Composable
+private fun SwitchRow(
+    label: String, on: Boolean, enabled: Boolean = true, title: Boolean = false, onChange: (Boolean) -> Unit,
+) = Row(
+    Modifier.fillMaxWidth().toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = onChange),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Text(label, Modifier.weight(1f).padding(end = 16.dp), style = MaterialTheme.typography.run { if (title) titleMedium else bodyLarge })
+    Switch(on, onCheckedChange = null, enabled = enabled)
+}
+
+/** What a part of the app goes by. Sunset needs to know roughly where the phone is. */
+@Composable
+private fun FollowChoice(prefs: Prefs, timing: Prefs.Timing, by: Follow, enabled: Boolean, onChange: (Follow) -> Unit) {
+    val context = LocalContext.current
+    var noPlace by remember { mutableStateOf(false) }
+    fun choose(it: Follow) {
+        noPlace = false
+        timing.by = it
+        onChange(it)
+    }
+    fun findPlace() = Place.find(context) { found ->
+        if (found || prefs.place != null) choose(Follow.SUN) else noPlace = true
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { findPlace() }
+    Column {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            val names = listOf(R.string.by_room, R.string.by_sun, R.string.by_hours)
+            Follow.entries.forEachIndexed { i, choice ->
+                SegmentedButton(
+                    by == choice,
+                    {
+                        if (choice != Follow.SUN) choose(choice)
+                        else if (Place.allowed(context)) findPlace()
+                        else ask.launch(ACCESS_COARSE_LOCATION)
+                    },
+                    SegmentedButtonDefaults.itemShape(i, names.size), enabled = enabled, icon = {},
+                ) { Text(stringResource(names[i])) }
+            }
+        }
+        if (noPlace) Text(stringResource(R.string.no_place), style = MaterialTheme.typography.bodyMedium)
+        if (by == Follow.HOURS) Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            TimeButton(R.string.from, timing.from, enabled) { timing.from = it }
+            TimeButton(R.string.to, timing.to, enabled) { timing.to = it }
+        }
+    }
+}
+
+/** @param minutes after midnight */
+@Composable
+private fun TimeButton(@StringRes label: Int, minutes: Int, enabled: Boolean, onChange: (Int) -> Unit) {
+    val context = LocalContext.current
+    var time by remember { mutableIntStateOf(minutes) }
+    val text = DateFormat.getTimeFormat(context).format(GregorianCalendar(2000, 0, 1, time / 60, time % 60).time)
+    TextButton(enabled = enabled, contentPadding = PaddingValues(0.dp), onClick = {
+        val picked = TimePickerDialog.OnTimeSetListener { _, hour, minute ->
+            time = hour * 60 + minute
+            onChange(time)
+        }
+        TimePickerDialog(context, picked, time / 60, time % 60, DateFormat.is24HourFormat(context)).show()
+    }) { Text(stringResource(label, text)) }
 }
 
 @Composable
@@ -324,11 +396,7 @@ private fun NamedSlider(
 )
 
 @Composable
-private fun Labelled(label: String, value: String, quiet: Boolean = false) {
-    val style = if (quiet) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium
-    val color = if (quiet) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = style, color = color)
-        Text(value, style = style, color = color)
-    }
+private fun Labelled(label: String, value: String) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Text(label)
+    Text(value)
 }

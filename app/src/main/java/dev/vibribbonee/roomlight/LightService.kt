@@ -30,6 +30,7 @@ class LightService : Service(), SensorEventListener {
     private lateinit var prefs: Prefs
     private lateinit var switcher: ThemeSwitcher
     private lateinit var warm: WarmScreen
+    private lateinit var timedTheme: TimedTheme
 
     private var watching = false
     private var lux: Float? = null
@@ -52,22 +53,53 @@ class LightService : Service(), SensorEventListener {
     }
 
     private val settingsChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == Prefs.THRESHOLD || key == Prefs.DELAY || key == Prefs.ONLY_ON_WAKE) {
-            switcher.cancel()
-            switcher.threshold = prefs.threshold
-            switcher.delayMs = prefs.delaySeconds * 1000L
-            evaluate()
-        }
         when (key) {
-            Prefs.THEME, Prefs.WARM, Prefs.WARM_BY_SUN -> {
-                if (!prefs.warm) warm.stop() else if (key != Prefs.THEME) warm.restart()
-                switcher.forget()
-                justWoke = true // match the room right away
+            Prefs.THEME, Prefs.THEME + Prefs.BY -> {
+                prefs.themeWasTime = null
+                followAgain()
+            }
+            Prefs.THEME + Prefs.FROM, Prefs.THEME + Prefs.TO -> {
+                prefs.themeWasTime = null
+                timedTheme.update()
+            }
+            Prefs.WARM, Prefs.WARM + Prefs.BY -> {
+                if (prefs.warm) warm.restart() else warm.stop()
+                followAgain()
+            }
+            Prefs.WARM + Prefs.FROM, Prefs.WARM + Prefs.TO -> warm.restart()
+            Prefs.PLACE -> {
+                prefs.themeWasTime = null
+                timedTheme.update()
+                if (prefs.warm) warm.restart()
+            }
+            Prefs.FADE_MINUTES, Prefs.FADE_BACK_MINUTES -> warm.fadeTimeChanged()
+            Prefs.WAIT_IN_POCKET -> watchAgain()
+            Prefs.THRESHOLD, Prefs.MARGIN, Prefs.DELAY, Prefs.DELAY_LIGHT, Prefs.ONLY_ON_WAKE, Prefs.WAIT_SIDEWAYS -> {
+                switcher.cancel()
+                tune()
                 evaluate()
             }
-            Prefs.PLACE -> warm.restart()
-            Prefs.FADE_MINUTES -> warm.fadeTimeChanged()
         }
+    }
+
+    /** Something else decides now: match it right away. */
+    private fun followAgain() {
+        prefs.roomDark = null
+        switcher.forget()
+        watchAgain()
+    }
+
+    private fun watchAgain() {
+        if (!watching) return
+        unwatch()
+        watch()
+    }
+
+    private fun tune() = switcher.run {
+        threshold = prefs.threshold
+        margin = prefs.margin
+        delayDarkMs = prefs.delaySeconds * 1000L
+        delayLightMs = prefs.delayLightSeconds * 1000L
     }
 
     override fun onCreate() {
@@ -76,8 +108,7 @@ class LightService : Service(), SensorEventListener {
         prefs = Prefs(this)
         warm = WarmScreen.get(this)
         switcher = ThemeSwitcher(
-            threshold = prefs.threshold,
-            delayMs = prefs.delaySeconds * 1000L,
+            threshold = 0, margin = 0, delayDarkMs = 0, delayLightMs = 0, // see tune()
             dark = prefs.roomDark,
             after = { ms, block ->
                 val task = Runnable(block)
@@ -86,6 +117,8 @@ class LightService : Service(), SensorEventListener {
             },
             apply = ::roomChanged,
         )
+        tune()
+        timedTheme = TimedTheme(this, prefs, handler) { !playing() && (!prefs.onlyOnWake || justOn()) }
         ServiceCompat.startForeground(this, 1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         prefs.store.registerOnSharedPreferenceChangeListener(settingsChanged)
         registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) })
@@ -94,7 +127,7 @@ class LightService : Service(), SensorEventListener {
 
     /** Returns false if the theme can't be changed right now; then nothing is, and it's tried again later. */
     private fun roomChanged(dark: Boolean): Boolean {
-        if (prefs.theme && !SystemTheme.set(this, dark)) return false
+        if (prefs.theme && prefs.themeTiming.by == Follow.ROOM && !SystemTheme.set(this, dark)) return false
         prefs.roomDark = dark
         if (prefs.warm) warm.roomChanged(dark)
         return true
@@ -124,11 +157,14 @@ class LightService : Service(), SensorEventListener {
         covered = false
         justWoke = true
         wokeAt = SystemClock.elapsedRealtime()
-        meter.start()
-        sensors.getDefaultSensor(Sensor.TYPE_PROXIMITY)?.let {
-            sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+        if (prefs.needsLight) {
+            meter.start()
+            if (prefs.waitInPocket) sensors.getDefaultSensor(Sensor.TYPE_PROXIMITY)?.let {
+                sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+            }
+            settleIn(1500)
         }
-        settleIn(1500)
+        timedTheme.update()
         if (prefs.warm) warm.update()
     }
 
@@ -139,6 +175,7 @@ class LightService : Service(), SensorEventListener {
         handler.removeCallbacks(settle)
         switcher.cancel()
         warm.pause()
+        timedTheme.pause()
     }
 
     private fun settleIn(ms: Long) {
@@ -158,18 +195,23 @@ class LightService : Service(), SensorEventListener {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         if (!watching) return
-        if (playing()) switcher.cancel() else evaluate()
+        if (playing()) switcher.cancel() else {
+            evaluate()
+            timedTheme.update()
+        }
     }
 
     /**
      * A phone held sideways is mostly for games and video: hands cover the sensor, and a new theme can make the
      * app reload. Tablets are often sideways anyway, so not there.
      */
-    private fun playing() = resources.configuration.run {
+    private fun playing() = prefs.waitSideways && resources.configuration.run {
         orientation == Configuration.ORIENTATION_LANDSCAPE && smallestScreenWidthDp < 600
     }
 
     override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
+
+    private fun justOn() = SystemClock.elapsedRealtime() - wokeAt < 10_000
 
     private fun evaluate() {
         val lux = lux ?: return
@@ -181,8 +223,8 @@ class LightService : Service(), SensorEventListener {
         }
         // A pocket the proximity sensor missed looks like a dark room. So shortly after waking, going back to
         // light doesn't wait either: it's fixed as soon as the phone is out.
-        val comingOut = switcher.dark == true && SystemClock.elapsedRealtime() - wokeAt < 10_000
-        val now = justWoke || comingOut
+        val comingOut = switcher.dark == true && justOn()
+        val now = switcher.dark == null || (justWoke || comingOut) && (prefs.atWake || onlyOnWake)
         if (now || !onlyOnWake) switcher.onLight(lux, now)
         if (onlyOnWake) switcher.cancel() // nothing may happen later
         justWoke = false
@@ -207,13 +249,15 @@ class LightService : Service(), SensorEventListener {
             private set
 
         private fun canRun(context: Context) =
-            Prefs(context).enabled && SystemTheme.canChange(context) && LightMeter.available(context)
+            Prefs(context).enabled && SystemTheme.canChange(context)
 
         /** Returns false if Android refused to start it. */
         fun turn(context: Context, on: Boolean): Boolean {
             val prefs = Prefs(context)
             prefs.enabled = on
-            prefs.roomDark = null // match the room right away when turned on again
+            // Match everything right away when turned on again.
+            prefs.roomDark = null
+            prefs.themeWasTime = null
             return sync(context)
         }
 
