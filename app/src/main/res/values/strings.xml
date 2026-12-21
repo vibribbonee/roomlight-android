@@ -1,8 +1,11 @@
 <resources>
     <string name="app_name">Roomlight</string>
-    <string name="follow">Follow the room\'s light</string>
+    <string name="follow">Automatic</string>
     <string name="dark_theme">Dark theme</string>
     <string name="warm_screen">Warm screen</string>
+    <string name="by_room">Room light</string>
+    <string name="by_sun">Sunset</string>
+    <string name="no_place">Couldn\'t find your location.</string>
     <string name="warmth">Warmth</string>
     <string name="fade">Fade in over</string>
     <string name="percent">%1$d%%</string>

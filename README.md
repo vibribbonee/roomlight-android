@@ -7,7 +7,7 @@ The theme switching started as an Android port of [DarkModeBuddy](https://github
 ## What it does
 
 - **Dark theme:** goes dark when the light stays below your threshold for the length of the delay, and back when the room is clearly brighter again.
-- **Warm screen:** warms the screen as slowly as you like, up to an hour. It goes back to normal within a minute in a bright room.
+- **Warm screen:** warms the screen as slowly as you like, up to an hour. It follows the room's light, or sunset and sunrise. It goes back to normal within a minute.
 - Matches the room about a second after the screen turns on. Switches while you use the phone too, unless you turn on **Don't switch while in use**.
 - Waits while the phone is covered (as in a pocket), in a call, or held sideways for a game or video.
 - If you change the theme or turn off Night Light yourself, it stays that way until the light in the room changes.
@@ -15,6 +15,10 @@ The theme switching started as an Android port of [DarkModeBuddy](https://github
 - Only reads the sensor while the screen is on. Starts by itself after a reboot.
 
 It turns off Android's own schedules for the dark theme and Night Light when it first uses them.
+
+## Location
+
+Only the **Sunset** choice uses it, to about 10 km. It stays on the phone.
 
 ## Updates
 

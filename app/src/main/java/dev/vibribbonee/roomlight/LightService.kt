@@ -59,12 +59,13 @@ class LightService : Service(), SensorEventListener {
             evaluate()
         }
         when (key) {
-            Prefs.THEME, Prefs.WARM -> {
-                if (!prefs.warm) warm.stop()
+            Prefs.THEME, Prefs.WARM, Prefs.WARM_BY_SUN -> {
+                if (!prefs.warm) warm.stop() else if (key != Prefs.THEME) warm.restart()
                 switcher.forget()
                 justWoke = true // match the room right away
                 evaluate()
             }
+            Prefs.PLACE -> warm.restart()
             Prefs.FADE_MINUTES -> warm.fadeTimeChanged()
         }
     }

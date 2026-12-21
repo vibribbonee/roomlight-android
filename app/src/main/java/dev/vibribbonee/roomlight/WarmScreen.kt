@@ -27,10 +27,32 @@ class WarmScreen private constructor(context: Context) {
     private var easingUntil = 0L
 
     fun roomChanged(dark: Boolean) {
+        if (prefs.warmBySun) return
         val target = if (dark) 1f else 0f
         if (prefs.fade.to == target) return
         prefs.fade = prefs.fade.towards(target, System.currentTimeMillis(), fullMs(target))
         update()
+    }
+
+    /** Turned on, or told to follow something else. */
+    fun restart() {
+        prefs.sunDown = null
+        update()
+    }
+
+    /**
+     * Starts a fade if the sun has set or risen, as if from that moment, so it's right after the screen was off.
+     * Returns how long until the next time.
+     */
+    private fun followSun(now: Long): Long? {
+        val (latitude, longitude) = prefs.place ?: return null
+        val sun = Sun(latitude.toDouble(), longitude.toDouble()).at(now)
+        if (sun.down != prefs.sunDown) {
+            prefs.sunDown = sun.down
+            val target = if (sun.down) 1f else 0f
+            if (prefs.fade.to != target) prefs.fade = prefs.fade.towards(target, sun.since, fullMs(target))
+        }
+        return sun.until - now
     }
 
     fun fadeTimeChanged() {
@@ -55,9 +77,13 @@ class WarmScreen private constructor(context: Context) {
         handler.removeCallbacks(tick)
         held?.let { return show(1f, it) }
         val now = System.currentTimeMillis()
+        val sunChange = if (prefs.warm && prefs.warmBySun) followSun(now) else null
         show(prefs.fade.level(now), prefs.warmth)
         val fade = prefs.fade
-        if (fade.done(now)) return
+        if (fade.done(now)) {
+            if (sunChange != null) handler.postDelayed(tick, sunChange + 1000)
+            return
+        }
         // Steps of about 10 K, too small to see.
         val step = (fade.durationMs / (RANGE * prefs.warmth / 1000f)).toLong().coerceIn(1000, 30_000)
         val left = fade.start + fade.durationMs - now
@@ -70,6 +96,7 @@ class WarmScreen private constructor(context: Context) {
     fun stop() {
         pause()
         held = null
+        prefs.sunDown = null
         prefs.fade = Fade()
         show(0f, prefs.warmth)
     }

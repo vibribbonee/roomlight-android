@@ -2,6 +2,7 @@ package dev.vibribbonee.roomlight
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -12,7 +13,9 @@ import android.provider.Settings
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -57,6 +60,7 @@ class MainActivity : ComponentActivity() {
         unrestricted = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         LightService.sync(this)
         Updater.get(this).opened()
+        if (Prefs(this).warmBySun) Place.find(this) // it may have moved
     }
 
     override fun onPause() {
@@ -210,6 +214,7 @@ private fun Controls(lux: Float?, unrestricted: Boolean) {
             prefs.warm = it
         }
         if (warm) {
+            WarmWhen(prefs, enabled)
             val screen = remember { WarmScreen.get(context) }
             DisposableEffect(screen) { onDispose(screen::release) }
             Column {
@@ -262,6 +267,36 @@ private fun SwitchRow(label: String, on: Boolean, enabled: Boolean = true, onCha
 ) {
     Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
     Switch(on, onCheckedChange = null, enabled = enabled)
+}
+
+/** What the warm screen follows. Sunset needs to know roughly where the phone is. */
+@Composable
+private fun WarmWhen(prefs: Prefs, enabled: Boolean) {
+    val context = LocalContext.current
+    var bySun by remember { mutableStateOf(prefs.warmBySun) }
+    var noPlace by remember { mutableStateOf(false) }
+    fun choose(sun: Boolean) {
+        bySun = sun
+        prefs.warmBySun = sun
+    }
+    fun findPlace() = Place.find(context) { found ->
+        val known = found || prefs.place != null
+        noPlace = !known
+        if (known) choose(true)
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { findPlace() }
+    Column {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            SegmentedButton(
+                !bySun, { noPlace = false; choose(false) }, SegmentedButtonDefaults.itemShape(0, 2), enabled = enabled,
+            ) { Text(stringResource(R.string.by_room)) }
+            SegmentedButton(
+                bySun, { if (Place.allowed(context)) findPlace() else ask.launch(ACCESS_COARSE_LOCATION) },
+                SegmentedButtonDefaults.itemShape(1, 2), enabled = enabled,
+            ) { Text(stringResource(R.string.by_sun)) }
+        }
+        if (noPlace) Text(stringResource(R.string.no_place), style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 /** A slider over a list of values. */

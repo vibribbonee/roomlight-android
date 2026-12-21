@@ -21,6 +21,25 @@ class Prefs(context: Context) {
         get() = store.getBoolean(WARM, false)
         set(value) = store.edit { putBoolean(WARM, value) }
 
+    /** Warm the screen from sunset to sunrise, whatever the light in the room. */
+    var warmBySun: Boolean
+        get() = store.getBoolean(WARM_BY_SUN, false)
+        set(value) = store.edit { putBoolean(WARM_BY_SUN, value) }
+
+    /** Rough latitude and longitude. */
+    var place: Pair<Float, Float>?
+        get() = if (store.contains(PLACE)) Pair(store.getFloat(PLACE, 0f), store.getFloat("longitude", 0f)) else null
+        set(value) = store.edit {
+            if (value == null) return@edit
+            putFloat(PLACE, value.first)
+            putFloat("longitude", value.second)
+        }
+
+    /** Whether the sun was down when the warm screen last followed it; null if it hasn't yet. */
+    var sunDown: Boolean?
+        get() = if (store.contains("sunDown")) store.getBoolean("sunDown", false) else null
+        set(value) = store.edit { if (value == null) remove("sunDown") else putBoolean("sunDown", value) }
+
     /** In percent of what Night Light can do. */
     var warmth: Int
         get() = store.getInt(WARMTH, 60)
@@ -82,6 +101,8 @@ class Prefs(context: Context) {
         const val ONLY_ON_WAKE = "onlyOnWake"
         const val THEME = "theme"
         const val WARM = "warm"
+        const val PLACE = "latitude"
+        const val WARM_BY_SUN = "warmBySun"
         const val WARMTH = "warmth"
         const val FADE_MINUTES = "fadeMinutes"
         const val THRESHOLD = "threshold"
