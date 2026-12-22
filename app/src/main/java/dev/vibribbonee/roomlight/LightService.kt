@@ -54,7 +54,7 @@ class LightService : Service(), SensorEventListener {
 
     private val settingsChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
-            Prefs.THEME, Prefs.THEME + Prefs.BY -> {
+            Prefs.THEME, Prefs.THEME + Prefs.BY, Prefs.THEME + Prefs.NIGHT -> {
                 prefs.themeWasTime = null
                 followAgain()
             }
@@ -62,7 +62,7 @@ class LightService : Service(), SensorEventListener {
                 prefs.themeWasTime = null
                 timedTheme.update()
             }
-            Prefs.WARM, Prefs.WARM + Prefs.BY -> {
+            Prefs.WARM, Prefs.WARM + Prefs.BY, Prefs.WARM + Prefs.NIGHT -> {
                 if (prefs.warm) warm.restart() else warm.stop()
                 followAgain()
             }
@@ -127,7 +127,8 @@ class LightService : Service(), SensorEventListener {
 
     /** Returns false if the theme can't be changed right now; then nothing is, and it's tried again later. */
     private fun roomChanged(dark: Boolean): Boolean {
-        if (prefs.theme && prefs.themeTiming.by == Follow.ROOM && !SystemTheme.set(this, dark)) return false
+        val night = prefs.themeTiming.nightNow() // stays dark
+        if (prefs.theme && prefs.themeTiming.by == Follow.ROOM && (dark || !night) && !SystemTheme.set(this, dark)) return false
         prefs.roomDark = dark
         if (prefs.warm) warm.roomChanged(dark)
         return true

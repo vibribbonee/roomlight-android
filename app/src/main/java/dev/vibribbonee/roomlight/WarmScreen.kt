@@ -30,7 +30,7 @@ class WarmScreen private constructor(context: Context) {
 
     fun roomChanged(dark: Boolean) {
         if (prefs.warmTiming.by != Follow.ROOM) return
-        val target = if (dark) 1f else 0f
+        val target = if (dark || prefs.warmTiming.nightNow()) 1f else 0f
         if (prefs.fade.to == target) return
         prefs.fade = prefs.fade.towards(target, System.currentTimeMillis(), fullMs(target))
         update()
@@ -50,7 +50,7 @@ class WarmScreen private constructor(context: Context) {
         val period = prefs.warmTiming.period(now) ?: return null
         if (period.on != prefs.warmWasTime) {
             prefs.warmWasTime = period.on
-            val target = if (period.on) 1f else 0f
+            val target = if (prefs.warmTiming.wanted(period)) 1f else 0f
             if (prefs.fade.to != target) prefs.fade = prefs.fade.towards(target, period.since, fullMs(target))
         }
         return period.until - now

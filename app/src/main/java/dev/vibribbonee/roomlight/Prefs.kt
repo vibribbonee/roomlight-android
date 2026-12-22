@@ -30,6 +30,10 @@ class Prefs(context: Context) {
         var by: Follow
             get() = Follow.entries.getOrElse(store.getInt(part + BY, 0)) { Follow.ROOM }
             set(value) = store.edit { putInt(part + BY, value.ordinal) }
+        /** With [Follow.ROOM]: also on at night, whatever the room is like. [Follow.ROOM] here means not. */
+        var night: Follow
+            get() = Follow.entries.getOrElse(store.getInt(part + NIGHT, 0)) { Follow.ROOM }
+            set(value) = store.edit { putInt(part + NIGHT, value.ordinal) }
         var from: Int
             get() = store.getInt(part + FROM, 21 * 60)
             set(value) = store.edit { putInt(part + FROM, value) }
@@ -37,12 +41,17 @@ class Prefs(context: Context) {
             get() = store.getInt(part + TO, 7 * 60)
             set(value) = store.edit { putInt(part + TO, value) }
 
-        /** Null if it goes by the room, or by the sun in an unknown place. */
-        fun period(now: Long): Period? = when (by) {
+        /** The time it goes by, or the night with [Follow.ROOM]. Null if there's none, or the place isn't known. */
+        fun period(now: Long): Period? = when (if (by == Follow.ROOM) night else by) {
             Follow.ROOM -> null
             Follow.SUN -> place?.let { Sun(it.first.toDouble(), it.second.toDouble()).at(now) }
             Follow.HOURS -> Hours(from, to).at(now)
         }
+
+        /** Whether it should be on when [period] begins or ends. */
+        fun wanted(period: Period) = period.on || by == Follow.ROOM && roomDark == true
+
+        fun nightNow() = by == Follow.ROOM && period(System.currentTimeMillis())?.on == true
     }
 
     /** Whether anything goes by the room's light. */
@@ -165,6 +174,7 @@ class Prefs(context: Context) {
         const val THEME = "theme"
         const val WARM = "warm"
         const val BY = "By"
+        const val NIGHT = "Night"
         const val FROM = "From"
         const val TO = "To"
         const val PLACE = "latitude"

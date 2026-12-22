@@ -8,6 +8,7 @@ The theme switching started as an Android port of [DarkModeBuddy](https://github
 
 - **Dark theme** and **Warm screen** are separate. Each can follow the **Room light**, **Sunset** (to sunrise) or your own **Hours**.
 - **Room light:** goes dark when the light stays below your threshold for the length of the delay, and back when it's clearly brighter again.
+- **Always at night:** with **Room light**, it can also stay dark or warm from sunset or during your hours, even in a bright room.
 - **Warm screen:** you pick how warm, and how slowly it fades in, up to an hour. The screen shows the warmth while you drag the slider.
 - If you change the theme or turn off Night Light yourself, it stays that way until the next change.
 - Has a Quick Settings tile to turn it all on and off. Starts by itself after a reboot.

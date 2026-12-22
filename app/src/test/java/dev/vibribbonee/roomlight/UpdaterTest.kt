@@ -33,4 +33,15 @@ class UpdaterTest {
         assertNull(Updater.parse(release("https://github.com/vibribbonee/roomlight-android/releases/download/v0.3.0/roomlight-0.3.0.apk", "")))
         assertNull(Updater.parse("""{"tag_name":"v0.3.0","assets":[]}"""))
     }
+
+    @Test fun readsTheReleasePageWithoutTheApi() {
+        val site = "https://github.com/vibribbonee/roomlight-android"
+        assertEquals("v0.4.2", Updater.tagFrom("$site/releases/tag/v0.4.2"))
+        assertNull(Updater.tagFrom("https://example.com/releases/tag/v0.4.2"))
+        assertNull(Updater.tagFrom("$site/releases/tag/v0.4.2/../../evil"))
+        assertNull(Updater.tagFrom("$site/releases"))
+        val hex = "ab".repeat(32)
+        assertEquals(hex, Updater.sha256From("${hex.uppercase()}  roomlight-0.4.2.apk\n"))
+        assertNull(Updater.sha256From("Not Found"))
+    }
 }

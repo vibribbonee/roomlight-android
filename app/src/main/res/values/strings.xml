@@ -5,6 +5,7 @@
     <string name="warm_screen">Warm screen</string>
     <string name="by_room">Room light</string>
     <string name="by_sun">Sunset</string>
+    <string name="at_night">Always at night</string>
     <string name="by_hours">Hours</string>
     <string name="from">From %1$s</string>
     <string name="to">To %1$s</string>

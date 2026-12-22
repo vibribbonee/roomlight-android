@@ -86,12 +86,33 @@ class Updater private constructor(private val context: Context) {
 
     private fun busy() = _status.value.run { checking || progress != null }
 
-    private fun latest(): Release? {
+    /** GitHub's API allows 60 looks an hour for everyone on a connection; past that, the release page still works. */
+    private fun latest(): Release? = try { fromApi() } catch (e: IOException) {
+        Log.w(TAG, "API: $e")
+        fromPage()
+    }
+
+    private fun fromApi(): Release? {
         val c = open(LATEST)
         try {
             if (c.responseCode != 200) throw IOException("HTTP ${c.responseCode}")
             return parse(c.inputStream.use { String(it.readBytes(), Charsets.UTF_8) })
         } finally { c.disconnect() }
+    }
+
+    /** Without the API: the version from where the latest release redirects to, and its checksum from a file next to it. */
+    private fun fromPage(): Release {
+        val c = open("$WEBSITE/releases/latest").apply { instanceFollowRedirects = false }
+        val tag = try { tagFrom(c.getHeaderField("Location").orEmpty()) } finally { c.disconnect() }
+            ?: throw IOException("no release found")
+        val version = tag.removePrefix("v")
+        val url = "$WEBSITE/releases/download/$tag/roomlight-$version.apk"
+        val s = open("$url.sha256")
+        val sum = try {
+            if (s.responseCode != 200) throw IOException("checksum: HTTP ${s.responseCode}")
+            sha256From(s.inputStream.use { String(it.readBytes(), Charsets.UTF_8) })
+        } finally { s.disconnect() } ?: throw IOException("no checksum")
+        return Release(version, "", url, 0, sum)
     }
 
     /** The checked file. */
@@ -101,6 +122,7 @@ class Updater private constructor(private val context: Context) {
         val c = open(release.url)
         try {
             if (c.responseCode != 200) throw IOException("HTTP ${c.responseCode}")
+            val size = if (release.size > 0) release.size else c.contentLengthLong.takeIf { it > 0 } ?: MAX_SIZE
             var done = 0L
             c.inputStream.use { from -> file.outputStream().use { to ->
                 val buf = ByteArray(65536)
@@ -108,9 +130,9 @@ class Updater private constructor(private val context: Context) {
                     val n = from.read(buf)
                     if (n < 0) break
                     done += n
-                    if (done > release.size) throw WrongFile("longer than announced")
+                    if (done > size) throw WrongFile("longer than announced")
                     to.write(buf, 0, n); digest.update(buf, 0, n)
-                    _status.update { s -> if (s.progress == null) s else s.copy(progress = done.toFloat() / release.size) }
+                    _status.update { s -> if (s.progress == null) s else s.copy(progress = done.toFloat() / size) }
                 }
             } }
         } finally { c.disconnect() }
@@ -164,6 +186,7 @@ class Updater private constructor(private val context: Context) {
         private const val LATEST = "https://api.github.com/repos/$REPO/releases/latest"
         const val WEBSITE = "https://github.com/$REPO"
         private const val HALF_DAY = 12 * 3600_000L
+        private const val MAX_SIZE = 50_000_000L
 
         private fun numbers(version: String) = version.trim().removePrefix("v").substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
 
@@ -181,6 +204,13 @@ class Updater private constructor(private val context: Context) {
             if (!url.startsWith("$WEBSITE/releases/download/") || !sum.startsWith("sha256:")) return null
             return Release(r.optString("tag_name").removePrefix("v"), plain(r.optString("body")), url, apk.optLong("size"), sum.removePrefix("sha256:").lowercase())
         }
+
+        /** The tag from where github.com/…/releases/latest redirects to; null if it goes anywhere else. */
+        fun tagFrom(location: String): String? =
+            location.removePrefix("$WEBSITE/releases/tag/").takeIf { it != location && Regex("v?[0-9][0-9.]*").matches(it) }
+
+        /** The hex from a `shasum -a 256` line. */
+        fun sha256From(text: String): String? = text.trim().substringBefore(' ').lowercase().takeIf { Regex("[0-9a-f]{64}").matches(it) }
 
         /** Release notes without their Markdown signs. */
         fun plain(notes: String) = notes.replace("\r", "").replace("**", "").replace("`", "")

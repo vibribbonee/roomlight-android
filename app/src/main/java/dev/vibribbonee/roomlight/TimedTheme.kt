@@ -4,7 +4,7 @@ import android.content.Context
 import android.os.Handler
 
 /**
- * Changes the theme at sunset or at the hours the user picked. Only at those moments, so a theme picked by hand stays
+ * Changes the theme at sunset or at the hours the user picked, also for the night with the room light. Only at those moments, so a theme picked by hand stays
  * until the next one.
  *
  * @param mayChange false while the phone should be left alone; then it's tried again later
@@ -21,7 +21,7 @@ class TimedTheme(
         val period = prefs.themeTiming.period(now) ?: return
         var wait = period.until - now + 1000
         if (period.on != prefs.themeWasTime) {
-            if (mayChange() && SystemTheme.set(context, period.on)) prefs.themeWasTime = period.on else wait = minOf(wait, 10_000)
+            if (mayChange() && SystemTheme.set(context, prefs.themeTiming.wanted(period))) prefs.themeWasTime = period.on else wait = minOf(wait, 10_000)
         }
         handler.postDelayed(tick, wait)
     }

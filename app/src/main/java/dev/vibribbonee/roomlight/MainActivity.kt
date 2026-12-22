@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
         unrestricted = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         LightService.sync(this)
         Updater.get(this).opened()
-        if (Prefs(this).run { themeTiming.by == Follow.SUN || warmTiming.by == Follow.SUN }) Place.find(this) // it may have moved
+        if (Prefs(this).run { listOf(themeTiming, warmTiming).any { it.by == Follow.SUN || it.by == Follow.ROOM && it.night == Follow.SUN } }) Place.find(this) // it may have moved
     }
 
     override fun onPause() {
@@ -373,40 +373,55 @@ private fun Title(@StringRes text: Int, @DrawableRes icon: Int) = Row(verticalAl
 /** What a part of the app goes by. Sunset needs to know roughly where the phone is. */
 @Composable
 private fun FollowChoice(prefs: Prefs, timing: Prefs.Timing, by: Follow, enabled: Boolean, onChange: (Follow) -> Unit) {
+    var night by remember { mutableStateOf(timing.night) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Choices(prefs, by, listOf(R.string.by_room, R.string.by_sun, R.string.by_hours), enabled) {
+            timing.by = it
+            onChange(it)
+        }
+        if (by == Follow.ROOM) {
+            Text(stringResource(R.string.at_night))
+            Choices(prefs, night, listOf(R.string.off, R.string.by_sun, R.string.by_hours), enabled) {
+                timing.night = it
+                night = it
+            }
+        }
+        if (by == Follow.HOURS || by == Follow.ROOM && night == Follow.HOURS) Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            TimeButton(R.string.from, timing.from, enabled) { timing.from = it }
+            TimeButton(R.string.to, timing.to, enabled) { timing.to = it }
+        }
+    }
+}
+
+/** Room light (or off), Sunset, Hours. */
+@Composable
+private fun Choices(prefs: Prefs, picked: Follow, @StringRes names: List<Int>, enabled: Boolean, onPick: (Follow) -> Unit) {
     val context = LocalContext.current
     var noPlace by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     fun choose(it: Follow) {
-        if (it != by) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        if (it != picked) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         noPlace = false
-        timing.by = it
-        onChange(it)
+        onPick(it)
     }
     fun findPlace() = Place.find(context) { found ->
         if (found || prefs.place != null) choose(Follow.SUN) else noPlace = true
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { findPlace() }
-    Column {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            val names = listOf(R.string.by_room, R.string.by_sun, R.string.by_hours)
-            Follow.entries.forEachIndexed { i, choice ->
-                SegmentedButton(
-                    by == choice,
-                    {
-                        if (choice != Follow.SUN) choose(choice)
-                        else if (Place.allowed(context)) findPlace()
-                        else ask.launch(ACCESS_COARSE_LOCATION)
-                    },
-                    SegmentedButtonDefaults.itemShape(i, names.size), enabled = enabled, icon = {},
-                ) { Text(stringResource(names[i])) }
-            }
-        }
-        if (noPlace) Text(stringResource(R.string.no_place), style = MaterialTheme.typography.bodyMedium)
-        if (by == Follow.HOURS) Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            TimeButton(R.string.from, timing.from, enabled) { timing.from = it }
-            TimeButton(R.string.to, timing.to, enabled) { timing.to = it }
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        Follow.entries.forEachIndexed { i, choice ->
+            SegmentedButton(
+                picked == choice,
+                {
+                    if (choice != Follow.SUN) choose(choice)
+                    else if (Place.allowed(context)) findPlace()
+                    else ask.launch(ACCESS_COARSE_LOCATION)
+                },
+                SegmentedButtonDefaults.itemShape(i, names.size), enabled = enabled, icon = {},
+            ) { Text(stringResource(names[i])) }
         }
     }
+    if (noPlace) Text(stringResource(R.string.no_place), style = MaterialTheme.typography.bodyMedium)
 }
 
 /** @param minutes after midnight */
