@@ -20,6 +20,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -90,7 +97,7 @@ private fun AppTheme(content: @Composable () -> Unit) {
 private fun Screen(lux: Float?, unrestricted: Boolean) {
     val context = LocalContext.current
     Column(
-        Modifier.statusBarsPadding().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(24.dp),
+        Modifier.verticalScroll(rememberScrollState()).safeDrawingPadding().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
@@ -175,7 +182,7 @@ private fun Controls(lux: Float?, unrestricted: Boolean) {
     SwitchRow(stringResource(R.string.follow), enabled, title = true) { LightService.turn(context, it) }
 
     Group {
-        SwitchRow(stringResource(R.string.dark_theme), theme, enabled, title = true) {
+        SwitchRow(stringResource(R.string.dark_theme), theme, enabled, title = true, icon = R.drawable.ic_dark) {
             theme = it
             prefs.theme = it
         }
@@ -183,7 +190,7 @@ private fun Controls(lux: Float?, unrestricted: Boolean) {
     }
 
     if (canWarm) Group {
-        SwitchRow(stringResource(R.string.warm_screen), warm, enabled, title = true) {
+        SwitchRow(stringResource(R.string.warm_screen), warm, enabled, title = true, icon = R.drawable.ic_warm) {
             warm = it
             prefs.warm = it
         }
@@ -197,12 +204,12 @@ private fun Controls(lux: Float?, unrestricted: Boolean) {
 
     var onlyOnWake by remember { mutableStateOf(prefs.onlyOnWake) }
     if (theme && themeBy == Follow.ROOM || canWarm && warm && warmBy == Follow.ROOM) Group {
-        Text(stringResource(R.string.by_room), style = MaterialTheme.typography.titleMedium)
+        Title(R.string.by_room, R.drawable.ic_room)
         if (LightMeter.available(context)) RoomLight(prefs, lux, enabled, onlyOnWake) else Text(stringResource(R.string.no_sensor))
     }
 
     Group {
-        Text(stringResource(R.string.dont_change), style = MaterialTheme.typography.titleMedium)
+        Title(R.string.dont_change, R.drawable.ic_hold)
         SwitchRow(stringResource(R.string.while_used), onlyOnWake, enabled) {
             onlyOnWake = it
             prefs.onlyOnWake = it
@@ -243,6 +250,7 @@ private fun Group(content: @Composable ColumnScope.() -> Unit) = Card(
 @Composable
 private fun RoomLight(prefs: Prefs, lux: Float?, enabled: Boolean, onlyOnWake: Boolean) {
     var threshold by remember { mutableIntStateOf(prefs.threshold) }
+    val haptics = LocalHapticFeedback.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         val now = lux?.let { stringResource(R.string.lux, it.roundToInt()) } ?: "–"
         Text(stringResource(R.string.light_now, now), Modifier.weight(1f))
@@ -251,6 +259,7 @@ private fun RoomLight(prefs: Prefs, lux: Float?, enabled: Boolean, onlyOnWake: B
             contentPadding = PaddingValues(0.dp),
             onClick = {
                 // One above the reading, so this light counts as dark.
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                 prefs.threshold = lux!!.roundToInt() + 1
                 threshold = prefs.threshold
             },
@@ -313,25 +322,52 @@ private fun StepSetting(
     @StringRes label: Int, values: List<Int>, setting: KMutableProperty0<Int>, enabled: Boolean, text: @Composable (Int) -> String,
 ) = Column {
     var value by remember { mutableIntStateOf(setting.get()) }
+    val haptics = LocalHapticFeedback.current
     val name = stringResource(label)
     Labelled(name, text(value))
     NamedSlider(
         name = name, state = text(value), enabled = enabled, steps = values.size - 2,
         value = values.indexOf(value).coerceAtLeast(0) / values.lastIndex.toFloat(),
-        onChange = { value = values[(it * values.lastIndex).roundToInt()] },
+        onChange = {
+            val next = values[(it * values.lastIndex).roundToInt()]
+            if (next != value) haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+            value = next
+        },
         onDone = { setting.set(value) },
     )
 }
 
 @Composable
 private fun SwitchRow(
-    label: String, on: Boolean, enabled: Boolean = true, title: Boolean = false, onChange: (Boolean) -> Unit,
-) = Row(
-    Modifier.fillMaxWidth().toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = onChange),
-    verticalAlignment = Alignment.CenterVertically,
+    label: String, on: Boolean, enabled: Boolean = true, title: Boolean = false, @DrawableRes icon: Int? = null,
+    onChange: (Boolean) -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, enabled = enabled, role = Role.Switch) {
+            haptics.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+            onChange(it)
+        },
+        verticalAlignment = Alignment.CenterVertically,
+    ) { SwitchRowContent(label, on, enabled, title, icon) }
+}
+
+@Composable
+private fun RowScope.SwitchRowContent(label: String, on: Boolean, enabled: Boolean, title: Boolean, @DrawableRes icon: Int?) {
+    icon?.let { GroupIcon(it) }
     Text(label, Modifier.weight(1f).padding(end = 16.dp), style = MaterialTheme.typography.run { if (title) titleMedium else bodyLarge })
     Switch(on, onCheckedChange = null, enabled = enabled)
+}
+
+@Composable
+private fun RowScope.GroupIcon(@DrawableRes icon: Int) =
+    Icon(painterResource(icon), null, Modifier.padding(end = 12.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary)
+
+/** A group's heading, with its icon. */
+@Composable
+private fun Title(@StringRes text: Int, @DrawableRes icon: Int) = Row(verticalAlignment = Alignment.CenterVertically) {
+    GroupIcon(icon)
+    Text(stringResource(text), style = MaterialTheme.typography.titleMedium)
 }
 
 /** What a part of the app goes by. Sunset needs to know roughly where the phone is. */
@@ -339,7 +375,9 @@ private fun SwitchRow(
 private fun FollowChoice(prefs: Prefs, timing: Prefs.Timing, by: Follow, enabled: Boolean, onChange: (Follow) -> Unit) {
     val context = LocalContext.current
     var noPlace by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     fun choose(it: Follow) {
+        if (it != by) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         noPlace = false
         timing.by = it
         onChange(it)
