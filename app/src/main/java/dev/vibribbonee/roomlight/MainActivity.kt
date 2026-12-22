@@ -180,6 +180,13 @@ private fun Controls(lux: Float?, unrestricted: Boolean) {
     }
 
     SwitchRow(stringResource(R.string.follow), enabled, title = true) { LightService.turn(context, it) }
+    // Some phones stop background apps to save battery, which stops the switching: ask right here.
+    if (enabled && !unrestricted) {
+        OutlinedButton(onClick = {
+            val app = Uri.parse("package:${context.packageName}")
+            context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app))
+        }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.background)) }
+    }
 
     Group {
         SwitchRow(stringResource(R.string.dark_theme), theme, enabled, title = true, icon = R.drawable.ic_dark) {
@@ -218,13 +225,6 @@ private fun Controls(lux: Float?, unrestricted: Boolean) {
         SwitchSetting(R.string.sideways, prefs::waitSideways, enabled)
     }
 
-    // Some phones stop background apps to save battery.
-    if (!unrestricted) {
-        OutlinedButton(onClick = {
-            val app = Uri.parse("package:${context.packageName}")
-            context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app))
-        }) { Text(stringResource(R.string.background)) }
-    }
 }
 
 @Composable

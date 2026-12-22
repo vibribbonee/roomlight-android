@@ -20,8 +20,8 @@ android {
         applicationId = "dev.vibribbonee.roomlight"
         minSdk = 29 // the first Android with a system dark mode
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.4.2"
+        versionCode = 8
+        versionName = "0.4.3"
     }
 
     signingConfigs {
